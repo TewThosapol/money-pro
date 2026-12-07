@@ -173,4 +173,11 @@ t('goals CRUD', () => {
   assert.strictEqual(run('bootstrap()').goals.length, 0);
 });
 
+t('cycle day setting', () => {
+  assert.strictEqual(run('bootstrap()').settings.cycleDay, 25);
+  assert.strictEqual(run('saveSettings({ cycleDay: 1 })').cycleDay, 1);
+  assert.strictEqual(run('saveSettings({ cycleDay: 25 })').cycleDay, 25);
+  assert.throws(() => run('saveSettings({ cycleDay: 31 })'), /1–28/);
+});
+
 console.log(`\n${passed} passed`);

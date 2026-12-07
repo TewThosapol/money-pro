@@ -41,6 +41,7 @@ function referenceData_() {
     goals: tRead_('Goals'),
     settings: {
       backupEnabled: s.backupEnabled === 'true',
+      cycleDay: cycleDay_(s),
       lastBackup: s.lastBackup || '',
       lastBackupUrl: s.lastBackupUrl || '',
       receiptFolderUrl: s.receiptFolderId ? 'https://drive.google.com/drive/folders/' + s.receiptFolderId : '',
@@ -290,6 +291,11 @@ function saveSettings(s) {
     setSetting_('backupEnabled', s.backupEnabled ? 'true' : 'false');
     installTriggers();
   }
+  if (s.cycleDay !== undefined) {
+    const d = Math.round(Number(s.cycleDay));
+    if (!(d >= 1 && d <= 28)) throw new Error('วันเริ่มรอบเดือนต้องอยู่ระหว่าง 1–28');
+    setSetting_('cycleDay', d);
+  }
   return referenceData_().settings;
 }
 
@@ -378,6 +384,12 @@ function validateTx_(d) {
     note: String(d.note || '').trim().slice(0, 500), attachment: attachment,
     sub: type === 'transfer' ? '' : String(d.sub || '').trim().slice(0, 40),
   };
+}
+
+/** วันเริ่มรอบเดือน 1–28 (ค่าเริ่มต้น 25 = วันเงินเดือนเข้า) */
+function cycleDay_(settings) {
+  const d = Math.round(Number(settings.cycleDay));
+  return d >= 1 && d <= 28 ? d : 25;
 }
 
 function hexColor_(v, fallback) {

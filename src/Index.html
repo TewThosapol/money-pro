@@ -171,6 +171,11 @@
   @media (max-width: 639px) { .modal { left:0; right:0; bottom:0; max-height: 88vh; border-radius: 18px 18px 0 0; overflow:auto; padding-bottom: env(safe-area-inset-bottom); animation: sheet .25s cubic-bezier(.2,.8,.2,1); } }
   @keyframes sheet { from { transform: translateY(40px); opacity:.4 } to { transform:none; opacity:1 } }
 
+  .acc-radios { display:flex; flex-wrap:wrap; gap:.45rem; }
+  .acc-radio { display:inline-flex; align-items:center; gap:.45rem; border:1px solid rgb(var(--rule)); background: rgb(var(--paper)); border-radius:10px; padding:.5rem .8rem; cursor:pointer; font-size:.92rem; }
+  .acc-radio input { width:1rem; height:1rem; accent-color: rgb(var(--accent)); margin:0; }
+  .acc-radio:has(input:checked) { border-color: rgb(var(--accent)); background: rgb(var(--accent) / .1); font-weight:500; }
+  .acc-radio:focus-within { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; }
   .drop { border:1.5px dashed rgb(var(--rule)); border-radius:12px; transition: border-color .15s, background-color .15s; }
   .drop.over, .drop:hover { border-color: rgb(var(--accent)); background: rgb(var(--accent) / .04); }
   .autofilled { box-shadow: 0 0 0 2px rgb(var(--accent) / .35); }
@@ -331,6 +336,13 @@ function moneyShort(n) {
   return String(Math.round(n));
 }
 const pct = (n, d = 0) => (n == null || !isFinite(n)) ? '–' : (n * 100).toFixed(d) + '%';
+/** วันเริ่มรอบเดือน (ตั้งในหน้าตั้งค่า ค่าเริ่มต้น 25 = วันเงินเดือนเข้า) */
+const cycleDay = () => Math.min(28, Math.max(1, Math.round(+((S && S.settings && S.settings.cycleDay) || 25)) || 25));
+/** รอบที่วันที่ d อยู่ ตั้งชื่อตามเดือนที่รอบเริ่ม เช่น 25 ต.ค.–24 พ.ย. = 'YYYY-10' */
+const cycleOf = (d) => (+d.slice(8, 10) >= cycleDay() ? d.slice(0, 7) : addMonths(d.slice(0, 7), -1));
+const cycleStart = (key) => key + '-' + pad2(cycleDay());
+const cycleEnd = (key) => (cycleDay() === 1 ? monthEnd(key) : addDays(cycleStart(addMonths(key, 1)), -1));
+const cycleLabel = (key) => (cycleDay() === 1 ? '' : 'รอบ ') + thMonth(key);
 function thMonth(ym, short) {
   const d = new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1);
   return d.toLocaleDateString('th-TH', short ? { month: 'short', year: '2-digit' } : { month: 'long', year: 'numeric' });
@@ -455,7 +467,7 @@ const Demo = (() => {
       { id: 'GOAL-EMERG', name: 'เงินสำรองฉุกเฉิน 6 เดือน', targetAmount: 180000, account: 'acc_save', targetDate: '', color: '#0EA5E9', archived: false, createdAt: stamp },
       { id: 'GOAL-JP', name: 'เที่ยวญี่ปุ่น', targetAmount: 60000, account: 'acc_fund', targetDate: addMonths(monthOf(today()), 8) + '-01', color: '#EC4899', archived: false, createdAt: stamp },
     ];
-    return { accounts, categories: cats, transactions: tx, recurring: rec, goals, settings: { backupEnabled: false, lastBackup: '', lastBackupUrl: '', receiptFolderUrl: '' } };
+    return { accounts, categories: cats, transactions: tx, recurring: rec, goals, settings: { backupEnabled: false, lastBackup: '', lastBackupUrl: '', receiptFolderUrl: '', cycleDay: 25 } };
   }
   const load = () => {
     if (db) return db;
@@ -610,10 +622,10 @@ const S = {
 function indexData() {
   S.catById = {}; S.categories.forEach((c) => { S.catById[c.id] = c; });
   S.accById = {}; S.accounts.forEach((a) => { S.accById[a.id] = a; });
-  // ยอดรวมรายเดือน ใช้ในการเปรียบเทียบและค่าเฉลี่ย
+  // ยอดรวมรายรอบเดือน (ตามวันเริ่มรอบ) ใช้ในการเปรียบเทียบและค่าเฉลี่ย
   const m = {};
   S.tx.forEach((t) => {
-    const k = monthOf(t.date);
+    const k = cycleOf(t.date);
     const row = m[k] || (m[k] = { income: 0, expense: 0, byCat: {}, toSavings: 0 });
     if (t.type === 'transfer') { row.toSavings += savingFlow(t); return; }
     row[t.type] += t.amount;
@@ -633,33 +645,35 @@ const activeAccounts = () => S.accounts.filter((a) => !a.archived).sort((a, b) =
  * Period
  * =================================================================== */
 function periodOptions() {
-  const cur = monthOf(S.today);
+  const cur = cycleOf(S.today);
+  const unit = cycleDay() === 1 ? 'เดือน' : 'รอบ';
   const opts = [];
   for (let i = 0; i < 18; i++) {
     const m = addMonths(cur, -i);
-    opts.push([`m:${m}`, (i === 0 ? 'เดือนนี้ ' : '') + thMonth(m)]);
+    opts.push([`m:${m}`, i === 0 ? `${unit}นี้ ${thMonth(m)}` : cycleLabel(m)]);
   }
-  opts.splice(2, 0, ['last3', '3 เดือนล่าสุด'], ['last6', '6 เดือนล่าสุด'], ['last12', '12 เดือนล่าสุด'], ['ytd', 'ปีนี้'], ['custom', 'กำหนดช่วงเอง…']);
+  opts.splice(2, 0, ['last3', `3 ${unit}ล่าสุด`], ['last6', `6 ${unit}ล่าสุด`], ['last12', `12 ${unit}ล่าสุด`], ['ytd', 'ปีนี้'], ['custom', 'กำหนดช่วงเอง…']);
   return opts;
 }
 
 /** ช่วงเวลาปัจจุบัน + ช่วงก่อนหน้าที่ยาวเท่ากัน */
 function period() {
   const key = S.periodKey;
-  const cur = monthOf(S.today);
+  const cur = cycleOf(S.today);
+  const unit = cycleDay() === 1 ? 'เดือน' : 'รอบ';
   let from, to, label, prevFrom, prevTo, months;
   if (key.startsWith('m:')) {
     const m = key.slice(2);
-    from = m + '-01'; to = monthEnd(m); label = thMonth(m);
-    prevFrom = addMonths(m, -1) + '-01'; prevTo = monthEnd(addMonths(m, -1));
+    from = cycleStart(m); to = cycleEnd(m); label = cycleLabel(m);
+    prevFrom = cycleStart(addMonths(m, -1)); prevTo = cycleEnd(addMonths(m, -1));
   } else if (/^last(\d+)$/.test(key)) {
     const n = +key.slice(4);
-    from = addMonths(cur, -(n - 1)) + '-01'; to = monthEnd(cur); label = n + ' เดือนล่าสุด';
-    prevFrom = addMonths(cur, -(2 * n - 1)) + '-01'; prevTo = monthEnd(addMonths(cur, -n));
+    from = cycleStart(addMonths(cur, -(n - 1))); to = cycleEnd(cur); label = n + ' ' + unit + 'ล่าสุด';
+    prevFrom = cycleStart(addMonths(cur, -(2 * n - 1))); prevTo = cycleEnd(addMonths(cur, -n));
   } else if (key === 'ytd') {
     const y = S.today.slice(0, 4);
-    from = y + '-01-01'; to = S.today; label = 'ปี ' + (+y + 543);
-    prevFrom = (+y - 1) + '-01-01'; prevTo = (+y - 1) + S.today.slice(4);
+    from = cycleStart(y + '-01'); to = S.today; label = 'ปี ' + (+y + 543);
+    prevFrom = cycleStart((+y - 1) + '-01'); prevTo = (+y - 1) + S.today.slice(4);
   } else {
     from = S.custom.from || addDays(S.today, -29); to = S.custom.to || S.today;
     if (from > to) [from, to] = [to, from];
@@ -667,8 +681,8 @@ function period() {
     const len = daysBetween(from, to);
     prevTo = addDays(from, -1); prevFrom = addDays(prevTo, -(len - 1));
   }
-  months = monthsBetween(monthOf(from), monthOf(to));
-  return { from, to, label, prevFrom, prevTo, months, isMonth: key.startsWith('m:'), endMonth: monthOf(to) };
+  months = monthsBetween(cycleOf(from), cycleOf(to));
+  return { from, to, label, prevFrom, prevTo, months, isMonth: key.startsWith('m:'), endMonth: cycleOf(to) };
 }
 
 const inRange = (from, to) => S.tx.filter((t) => t.date >= from && t.date <= to);
@@ -1118,7 +1132,7 @@ function renderAnalysis() {
         </div>
       </div>
       <div class="scroll-x" id="matrixWrap">${matrixTable(P.endMonth, S.matrixMonths)}</div>
-      <p class="sub text-xs px-5 py-3">สีพื้นหลังเข้มขึ้นตามยอดที่สูงในแถวนั้น คอลัมน์ "ล่าสุด" เทียบเดือนสุดท้ายกับเดือนก่อนหน้า</p>
+      <p class="sub text-xs px-5 py-3">${cycleDay() === 1 ? '' : `แต่ละคอลัมน์คือรอบวันที่ ${cycleDay()} ถึงวันที่ ${cycleDay() - 1} ของเดือนถัดไป `}สีพื้นหลังเข้มขึ้นตามยอดที่สูงในแถวนั้น คอลัมน์ "ล่าสุด" เทียบเดือนสุดท้ายกับเดือนก่อนหน้า</p>
     </div>
   </div>`;
   renderCatDeep();
@@ -1369,7 +1383,7 @@ function renderBudgets() {
   const cats = activeCats('expense');
   const totalBudget = cats.reduce((s, c) => s + c.monthlyBudget, 0) * nM;
   const budgeted = cats.filter((c) => c.monthlyBudget > 0).reduce((s, c) => s + (cur.byCat[c.id] || 0), 0);
-  const left = monthOf(S.today) === P.endMonth && P.isMonth ? daysBetween(S.today, P.to) : 0;
+  const left = cycleOf(S.today) === P.endMonth && P.isMonth ? daysBetween(S.today, P.to) : 0;
   $('#view-budgets').innerHTML = `
   <div class="space-y-5">
     <div class="panel grid sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-rule">
@@ -1453,14 +1467,14 @@ function savingsHistory(months) {
   const delta = {};
   S.tx.forEach((t) => {
     if (t.date > S.today) return;
-    const k = monthOf(t.date);
+    const k = cycleOf(t.date);
     let d = 0;
     if (t.type === 'transfer') d = (ids.has(t.toAccount) ? t.amount : 0) - (ids.has(t.account) ? t.amount : 0);
     else if (ids.has(t.account)) d = t.type === 'income' ? t.amount : -t.amount;
     if (d) delta[k] = (delta[k] || 0) + d;
   });
   let bal = totalSavings();
-  const cur = monthOf(S.today);
+  const cur = cycleOf(S.today);
   const out = {};
   for (let m = cur; m >= months[0]; m = addMonths(m, -1)) {
     out[m] = bal;
@@ -1484,15 +1498,15 @@ function renderSavings() {
   const total = totalSavings();
   const accs = savingAccounts();
   const cur = summarize(inRange(P.from, P.to));
-  const months = []; for (let i = 11; i >= 0; i--) months.push(addMonths(monthOf(S.today), -i));
+  const months = []; for (let i = 11; i >= 0; i--) months.push(addMonths(cycleOf(S.today), -i));
   const hist = savingsHistory(months);
   const last3 = hist.slice(-4, -1).map((h) => h.added);
   const avgAdd = last3.length ? last3.reduce((a, b) => a + b, 0) / last3.length : 0;
   let expTotal = 0, expCnt = 0;
-  for (let i = 1; i <= 3; i++) { const m = S.monthly[addMonths(monthOf(S.today), -i)]; if (m) { expTotal += m.expense; expCnt++; } }
+  for (let i = 1; i <= 3; i++) { const m = S.monthly[addMonths(cycleOf(S.today), -i)]; if (m) { expTotal += m.expense; expCnt++; } }
   const avgExp = expCnt ? expTotal / expCnt : 0;
   const runway = avgExp > 0 ? total / avgExp : null;
-  const added = hist.filter((h) => h.month >= monthOf(P.from) && h.month <= monthOf(P.to)).reduce((s, h) => s + h.added, 0);
+  const added = hist.filter((h) => h.month >= cycleOf(P.from) && h.month <= cycleOf(P.to)).reduce((s, h) => s + h.added, 0);
   const goals = S.goals.filter((g) => !g.archived);
 
   const kpi = (label, val, sub, cls = '') => `<div class="px-5 py-4 min-w-0"><p class="sub">${label}</p><p class="num text-2xl font-semibold tracking-tight mt-1 truncate ${cls}">${val}</p><p class="sub text-xs mt-1">${sub}</p></div>`;
@@ -1670,6 +1684,9 @@ function renderSettings() {
     <div class="panel">
       <div class="panel-h"><h2>การแสดงผลและไฟล์</h2></div>
       <div class="panel-b space-y-4">
+        <div><label class="label" for="cycleDaySel">วันเริ่มรอบเดือน</label>
+          <select id="cycleDaySel" class="field !w-auto">${Array.from({ length: 28 }, (_, i) => i + 1).map((d) => `<option value="${d}" ${d === cycleDay() ? 'selected' : ''}>${d === 1 ? 'วันที่ 1 (ตามเดือนปฏิทิน)' : `วันที่ ${d} ถึง ${d - 1} ของเดือนถัดไป`}</option>`).join('')}</select>
+          <p class="sub text-xs mt-1">ตั้งเป็นวันที่เงินเดือนเข้า ทุกหน้าจะสรุปยอดตามรอบนี้</p></div>
         <div><p class="label">ธีม</p>
           <div class="seg" role="group" aria-label="ธีม">${[['system', 'ตามระบบ'], ['light', 'สว่าง'], ['dark', 'มืด']].map(([k, l]) => `<button data-theme="${k}" aria-pressed="${theme === k}">${l}</button>`).join('')}</div>
         </div>
@@ -1722,6 +1739,10 @@ const defaultSavingAcc = (from) => ((activeAccounts().find((a) => SAVING_TYPES.i
 const mainAccount = (except) => (activeAccounts().find((x) => x.type === 'bank' && x.id !== except) ||
   activeAccounts().find((x) => !SAVING_TYPES.includes(x.type) && x.id !== except) || {}).id;
 const subOptions = (catId, selected) => ['<option value="">ไม่ระบุ</option>'].concat((SUBCATS[catId] || []).map((x) => `<option ${x === selected ? 'selected' : ''}>${esc(x)}</option>`)).join('');
+/** ตัวเลือกบัญชีแบบ radio */
+const accRadios = (name, selected) => `<div class="acc-radios" role="radiogroup" aria-labelledby="${name}Label">${activeAccounts().map((a) => `
+  <label class="acc-radio"><input type="radio" name="${name}" value="${esc(a.id)}" ${a.id === selected ? 'checked' : ''}><span>${esc(a.name)}</span></label>`).join('')}</div>`;
+const radioVal = (root, name) => (root.querySelector(`input[name="${name}"]:checked`) || {}).value || '';
 const catOptions = (type, selected) => activeCats(type).map((c) => `<option value="${c.id}" ${c.id === selected ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
 const accOptions = (selected) => activeAccounts().map((a) => `<option value="${a.id}" ${a.id === selected ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
 
@@ -1730,7 +1751,7 @@ function openTxForm(t, preset) {
   const isEdit = !!t;
   const P = period();
   const defDate = S.today >= P.from && S.today <= P.to ? S.today : P.to;
-  const d = t || Object.assign({ type: 'expense', date: defDate, category: '', account: (activeAccounts()[0] || {}).id, toAccount: '', amount: '', note: '', attachment: '' }, preset || {});
+  const d = t || Object.assign({ type: 'expense', date: defDate, category: '', account: mainAccount(), toAccount: '', amount: '', note: '', attachment: '' }, preset || {});
   const st = { type: d.type, attachment: d.attachment || '', uploadedNew: '' };
 
   openModal(`
@@ -1766,7 +1787,7 @@ function openTxForm(t, preset) {
       </div>
       <div class="grid grid-cols-2 gap-3">
         <div id="tCatWrap" class="${d.type === 'transfer' ? 'hidden' : ''}"><label class="label" for="tCat">หมวดหมู่</label><select id="tCat" class="field"><option value="">เลือกหมวด</option>${catOptions(d.type, d.category)}</select></div>
-        <div><label class="label" for="tAcc" id="tAccLabel">${d.type === 'transfer' ? 'จากบัญชี' : 'บัญชี'}</label><select id="tAcc" class="field">${accOptions(d.account)}</select></div>
+        <div class="col-span-2"><p class="label" id="tAccLabel">${d.type === 'transfer' ? 'จากบัญชี' : 'บัญชี'}</p>${accRadios('tAcc', d.account)}</div>
         <div id="tToWrap" class="${d.type === 'transfer' ? '' : 'hidden'}"><label class="label" for="tTo">ไปยังบัญชี</label><select id="tTo" class="field">${accOptions(d.toAccount || defaultSavingAcc(d.account))}</select></div>
         <div id="tSubWrap" class="${d.type !== 'transfer' && SUBCATS[d.category] ? '' : 'hidden'}"><label class="label" for="tSub">มื้อ</label><select id="tSub" class="field">${subOptions(d.category, d.sub || (isEdit ? '' : mealByTime(nowHHMM())))}</select></div>
       </div>
@@ -1868,7 +1889,7 @@ function openTxForm(t, preset) {
     $('#txSave', m).onclick = async () => {
       const data = {
         id: t && t.id, type: st.type, amount: parseFloat($('#tAmount', m).value), date: $('#tDate', m).value,
-        category: st.type === 'transfer' ? '' : $('#tCat', m).value, account: $('#tAcc', m).value,
+        category: st.type === 'transfer' ? '' : $('#tCat', m).value, account: radioVal(m, 'tAcc'),
         toAccount: st.type === 'transfer' ? $('#tTo', m).value : '', note: $('#tNote', m).value.trim(), attachment: st.attachment,
         sub: st.type !== 'transfer' && SUBCATS[$('#tCat', m).value] ? $('#tSub', m).value : '',
       };
@@ -2053,7 +2074,7 @@ function openCatForm(c) {
 
 /* ---------- Recurring form ---------- */
 function openRecForm(r, preset) {
-  const d = r || Object.assign({ type: 'expense', category: '', account: (activeAccounts()[0] || {}).id, toAccount: '', amount: '', dayOfMonth: +S.today.slice(8, 10), startDate: S.today, note: '', active: true }, preset || {});
+  const d = r || Object.assign({ type: 'expense', category: '', account: mainAccount(), toAccount: '', amount: '', dayOfMonth: +S.today.slice(8, 10), startDate: S.today, note: '', active: true }, preset || {});
   let type = d.type;
   openModal(`
     ${modalHead(r ? 'แก้ไขรายการประจำ' : 'เพิ่มรายการประจำ', 'ระบบจะบันทึกให้อัตโนมัติทุกเดือนตามวันที่กำหนด')}
@@ -2262,6 +2283,17 @@ function bind() {
     if (t.id === 'focusSel') { S.focusCat = t.value; renderCatDeep(); }
     else if (t.id === 'fCat') { S.filters.category = t.value; S.page = 1; renderTxResults(); }
     else if (t.id === 'fAcc') { S.filters.account = t.value; S.page = 1; renderTxResults(); }
+    else if (t.id === 'cycleDaySel') {
+      try {
+        S.settings = await api('saveSettings', { cycleDay: +t.value });
+        indexData();
+        S.periodKey = 'm:' + cycleOf(S.today);
+        $('#periodSel').innerHTML = periodOptions().map(([k, l]) => `<option value="${k}">${l}</option>`).join('');
+        $('#periodSel').value = S.periodKey;
+        render();
+        toast(+t.value === 1 ? 'สรุปยอดตามเดือนปฏิทินแล้ว' : `สรุปยอดตามรอบวันที่ ${t.value} แล้ว`);
+      } catch (err) { toast(err.message, 'error'); }
+    }
     else if (t.id === 'backupToggle') {
       try { S.settings = await api('saveSettings', { backupEnabled: t.checked }); toast(t.checked ? 'เปิดการสำรองอัตโนมัติแล้ว' : 'ปิดการสำรองอัตโนมัติแล้ว'); }
       catch (err) { t.checked = !t.checked; toast(err.message, 'error'); }
@@ -2287,13 +2319,13 @@ function bind() {
   applyTheme();
   if (!IS_GAS) $('#demoBanner').classList.remove('hidden');
   $('#sideNav').innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button type="button" class="nav-link w-full" data-nav="${k}" data-go="${k}"><i data-lucide="${v.icon}"></i>${v.title}</button>`).join('');
-  S.periodKey = 'm:' + monthOf(S.today);
+  S.periodKey = 'm:' + cycleOf(S.today);
   bind();
   icons();
   try {
     const d = await api('bootstrap');
     apply(d);
-    S.periodKey = 'm:' + monthOf(S.today);
+    S.periodKey = 'm:' + cycleOf(S.today);
     $('#periodSel').innerHTML = periodOptions().map(([k, l]) => `<option value="${k}">${l}</option>`).join('');
     $('#periodSel').value = S.periodKey;
     $('#loading').classList.add('hidden');
